@@ -47,6 +47,7 @@ async function test() {
   await audit(p)
 
   assert.equal(await p.locator('.card').count(), 12)
+  await p.evaluate(() => Promise.all(Array.from(document.images, (im) => im.decode())))
   assert(await p.evaluate(() => Array.from(document.images).every((im) => im.naturalWidth > 0)))
   for (const width of [320, 390, 768, 1024, 1440]) {
     await p.setViewportSize({ width, height: 840 })
