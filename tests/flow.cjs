@@ -173,6 +173,147 @@ async function test() {
     'edit, sold-out, stale cancel, checkout conflict, receipt, reload, isolation, concurrent tray and mobile',
   )
 
+  // Block a readwrite transaction long enough to change URL after clicking.
+  const delay = () =>
+    q.evaluate(
+      () =>
+        new Promise((resolve, reject) => {
+          const r = indexedDB.open('koji.demo.v1')
+          r.onerror = () => reject(r.error)
+          r.onsuccess = () => {
+            const tx = r.result.transaction('data', 'readonly')
+            const start = performance.now()
+            function keepReading() {
+              const request = tx.objectStore('data').get('main')
+              request.onsuccess = () => {
+                resolve(true)
+                if (performance.now() - start < 900) keepReading()
+              }
+            }
+            tx.oncomplete = () => r.result.close()
+            keepReading()
+          }
+        }),
+    )
+  const state = () =>
+    q.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const r = indexedDB.open('koji.demo.v1')
+          r.onsuccess = () => {
+            const request = r.result.transaction('data').objectStore('data').get('main')
+            request.onsuccess = () => {
+              resolve(request.result)
+              r.result.close()
+            }
+          }
+        }),
+    )
+  await p.setViewportSize({ width: 1440, height: 900 })
+  await p.goto(codes[2])
+  const original = (await state()).carts['03']
+  const switchSeat = async () => {
+    await click('switch')
+    await click('go:08')
+  }
+  const slow = async (action) => {
+    await delay()
+    await click(action)
+    await p.goBack()
+    await p.waitForURL(codes[2])
+    const s = await state()
+    assert.deepEqual(s.carts['03'], original)
+    assert.equal(await p.locator('dialog[open]').count(), 0)
+    assert.equal(p.url(), codes[2])
+    return s
+  }
+  await switchSeat()
+  await click('dish:1')
+  await p.fill('#note', 'Only 08')
+  const steps = async (selector) => {
+    await p.locator(selector + ' [data-act^="plus:"]').focus()
+    await p.keyboard.press('Space')
+    await p.keyboard.press('Space')
+    await p.waitForFunction((s) => document.querySelector(s + ' b').textContent === '3', selector)
+    await p.locator(selector + ' [data-act^="minus:"]').focus()
+    await p.keyboard.press('Space')
+    await p.keyboard.press('Space')
+    await p.waitForFunction((s) => document.querySelector(s + ' b').textContent === '1', selector)
+    assert(await p.isDisabled(selector + ' [data-act^="minus:"]'))
+  }
+  await steps('#qty')
+  for (let j = 1; j < 20; j++) await p.keyboard.press('Space')
+  assert.equal(await p.innerText('#qty b'), '20')
+  assert(await p.isDisabled('#qty [data-act^="plus:"]'))
+  for (let j = 1; j < 20; j++) await p.keyboard.press('Space')
+  const s = await slow('add')
+  assert.deepEqual(
+    s.carts['08'].map((l) => l.note),
+    ['Only 08'],
+  )
+  await switchSeat()
+  await steps('#tray .stepper')
+  await p.setViewportSize({ width: 390, height: 820 })
+  await click('cart')
+  await steps('dialog .stepper')
+  await click('close')
+  await p.setViewportSize({ width: 1440, height: 900 })
+  const sent = await slow('send')
+  const order = sent.orders[0]
+  assert.equal(order.table, '08')
+  await q.goto(base + '#kitchen')
+  for (const stage of [0, 1, 2]) await act(q, 'advance:' + order.id + '-' + stage)
+  await p.click('nav a[href="#orders"]')
+  await p.goBack()
+  await wait('#query')
+  await p.evaluate(() => history.pushState(null, '', '?table=08#orders'))
+  await p.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
+  await click('pay')
+  const paid = await slow('confirm')
+  assert.equal(paid.orders[0].stage, 4)
+  await p.goto(base + '?table=01#orders')
+  for (const view of ['orders', 'kitchen', 'tables']) {
+    await p.click('nav a[href="#' + view + '"]')
+    await p.click('nav a[href="#menu"]')
+    await p.fill('#query', 'beef')
+    await p.goBack()
+    await wait('nav [href="#' + view + '"][aria-current]')
+  }
+  for (const lang of ['0', '1', '2']) {
+    await q.selectOption('#lang', lang)
+    await act(q, 'state')
+    const controls = q.locator('#supply button')
+    for (const button of await controls.all()) {
+      const name = await button.getAttribute('aria-label')
+      assert(name.includes(await button.innerText()))
+      assert(name.includes(await button.evaluate((b) => b.previousElementSibling.textContent)))
+    }
+    await act(q, 'stock:0-0')
+    const sold = q.locator('[data-act="stock:0-1"]')
+    assert((await sold.getAttribute('aria-label')).includes(await sold.innerText()))
+    await act(q, 'stock:0-1')
+    await act(q, 'close')
+  }
+  console.log('delayed add, order and checkout plus navigation, stepper keyboard and trilingual names')
+  const retryPage = await ctx.newPage()
+  await retryPage.addInitScript(() => {
+    const failures = Number(sessionStorage.getItem('failures') ?? '2')
+    if (failures > 0) {
+      sessionStorage.setItem('failures', String(failures - 1))
+      indexedDB.open = () => {
+        throw Error('blocked')
+      }
+    }
+  })
+  await retryPage.goto(base)
+  for (const remaining of ['1', '0']) {
+    await retryPage.waitForSelector('[data-act=retry]')
+    assert.equal(await retryPage.evaluate(() => sessionStorage.getItem('failures')), remaining)
+    await Promise.all([retryPage.waitForEvent('load'), act(retryPage, 'retry')])
+  }
+  await retryPage.waitForSelector('#lang')
+  console.log('manual recovery after two failed storage initializations')
+  assert.equal(await retryPage.locator('.card').count(), 12)
   assert.deepEqual(errors, [])
   console.log('PASS', base)
 }

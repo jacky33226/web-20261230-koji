@@ -34,7 +34,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 const ensure = (ok) => {
   if (!ok) throw Error('stale')
 }
-const cart = (s) => s.carts[table] || []
+const cart = (s, n = table) => s.carts[n] || []
 const active = (s, n = table) => s.orders.filter((o) => o.table === n && o.stage < 4)
 const sum = (a) => a.reduce((n, m) => n + m, 0)
 const count = (lines) => sum(lines.map((l) => l.qty))
@@ -111,7 +111,14 @@ ${main ? `<label><input type="checkbox" id="egg" ${draft.egg ? 'checked' : ''}> 
   )
 }
 function updatePrice() {
-  $('#qty').innerHTML = stepper(draft)
+  const minus = $('#qty button:first-child'),
+    plus = $('#qty button:last-child')
+  const focused = document.activeElement
+  $('#qty b').textContent = draft.qty
+  minus.disabled = draft.qty <= 1
+  plus.disabled = draft.qty >= 20
+  if (focused === minus && minus.disabled) plus.focus({ preventScroll: true })
+  if (focused === plus && plus.disabled) minus.focus({ preventScroll: true })
   $('[data-act=add]').textContent = (editing ? t('save') : t('add')) + ' · ' + money(price(draft))
 }
 function linesHtml(o) {
@@ -171,29 +178,37 @@ function tables() {
 function bill(list, paid = false) {
   modal(
     t(paid ? 'receipt' : 'pay'),
-    `<div class="receipt">${logo()}<h3>${tag(table)} · ${t(paid ? 'paid' : 'bill')}</h3>${list.map((o) => `<h3>${key(o)} · ${orderTime(o)}</h3>${linesHtml(o)}`).join('')}<p class="line">${t('service')}<b>${money(due(list) - sum(list.map((o) => sub(o.lines))))}</b></p><h2 class="line">${t('total')}<span>${money(due(list))}</span></h2>${local()}${btn(paid ? 'print' : 'confirm', t(paid ? 'print' : 'payNow'), 'primary block')}</div>`,
+    `<div class="receipt">${logo()}<h3>${tag(list[0].table)} · ${t(paid ? 'paid' : 'bill')}</h3>${list.map((o) => `<h3>${key(o)} · ${orderTime(o)}</h3>${linesHtml(o)}`).join('')}<p class="line">${t('service')}<b>${money(due(list) - sum(list.map((o) => sub(o.lines))))}</b></p><h2 class="line">${t('total')}<span>${money(due(list))}</span></h2>${local()}${btn(paid ? 'print' : 'confirm', t(paid ? 'print' : 'payNow'), 'primary block')}</div>`,
   )
 }
 let trayOpen = false,
   paying
 function render() {
-  const was = $('#query') === document.activeElement,
-    pos = was ? $('#query').selectionStart : 0
+  const focus = document.activeElement
+  const was = focus?.id === 'query'
+  const step = focus?.closest('.item .stepper') ? focus.dataset.act : null
+  const supplyId = focus?.closest('#supply') ? focus.dataset.act.split('-')[0] : null
   $('#app').innerHTML =
     top() +
     `<main id="main" tabindex="-1" class="wrap">${{ menu, orders, kitchen, tables }[view]()}${view === 'menu' ? '' : local()}</main>`
-  if (was) {
-    $('#query').focus()
-    $('#query').setSelectionRange(pos, pos)
+  if (was && $('#query')) {
+    $('#query').focus({ preventScroll: true })
+    $('#query').setSelectionRange(focus.selectionStart, focus.selectionEnd)
   }
   if (trayOpen && dialog.open) $('.modal-body').innerHTML = tray() + '<p class="err" role="alert"></p>'
   if (dialog.open && $('#supply')) $('#supply').innerHTML = supply()
+  if (step) {
+    const control = $('[data-act="' + CSS.escape(step) + '"]', trayOpen ? dialog : $('#tray') || document)
+    const next = control?.disabled ? $('button:not(:disabled)', control.parentElement) : control
+    next?.focus({ preventScroll: true })
+  }
+  if (supplyId) $('#supply [data-act^="' + supplyId + '-"]')?.focus({ preventScroll: true })
 }
 function supply() {
   return dishes
     .map(
       (d) =>
-        `<div class="line orderline"><strong>${pick(d.label)}</strong>${btn('stock:' + d.id + '-' + Number(data.sold.includes(d.id)), t(data.sold.includes(d.id) ? 'sold' : 'live'), 'outline')}</div>`,
+        `<div class="line orderline"><strong>${pick(d.label)}</strong>${btn('stock:' + d.id + '-' + Number(data.sold.includes(d.id)), t(data.sold.includes(d.id) ? 'sold' : 'live'), 'outline', pick(d.label) + ' · ' + t(data.sold.includes(d.id) ? 'sold' : 'live'))}</div>`,
     )
     .join('')
 }
@@ -202,7 +217,9 @@ const close = () => {
   dismiss()
 }
 dialog.addEventListener('close', () => (trayOpen = false))
+let navigation = 0
 function route() {
+  navigation++
   close()
   const raw = new URLSearchParams(location.search).get('table') ?? '01'
   table = numbers.includes(raw) ? raw : '01'
@@ -240,6 +257,10 @@ document.addEventListener('change', (e) => {
   }
 })
 async function act(a, v) {
+  if (a === 'retry') return location.reload()
+  // History may change while another tab is keeping the transaction queued.
+  const seat = table,
+    origin = navigation
   if (views.includes(a)) return go(a)
   const num = Number(v)
   const [id, stage] = v.split('-').map(Number)
@@ -268,38 +289,41 @@ async function act(a, v) {
       return updatePrice()
     }
     await commit((s) => {
-      const target = cart(s).find((l) => l.uid === v)
+      const target = cart(s, seat).find((l) => l.uid === v)
       ensure(target)
       if (a === 'del') {
         ensure(same(line, target))
-        s.carts[table] = cart(s).filter((l) => l.uid !== v)
+        s.carts[seat] = cart(s, seat).filter((l) => l.uid !== v)
       } else if (target.qty + delta < 1 || target.qty + delta > 20) throw Error('limit')
       else target.qty += delta
     })
   }
   if (a === 'add') {
-    const item = { ...draft, note: $('#note').value.trim() }
+    const original = editing,
+      item = { ...draft, note: $('#note').value.trim() }
     await commit((s) => {
       if (s.sold.includes(item.id)) throw Error('soldWarn')
-      const lines = (s.carts[table] ??= [])
-      if (editing) {
-        const idx = lines.findIndex((l) => l.uid === editing.uid)
-        ensure(same(editing, lines[idx]))
+      const lines = (s.carts[seat] ??= [])
+      if (original) {
+        const idx = lines.findIndex((l) => l.uid === original.uid)
+        ensure(same(original, lines[idx]))
         lines[idx] = item
       } else lines.push(item)
     })
+    if (origin !== navigation) return
     close()
-    toast(t(editing ? 'saved' : 'added'))
+    toast(t(original ? 'saved' : 'added'))
   }
   if (a === 'send') {
     const expected = cart(data)
     await commit((s) => {
-      ensure(expected.length && same(expected, cart(s)))
+      ensure(expected.length && same(expected, cart(s, seat)))
       if (expected.some((l) => s.sold.includes(l.id))) throw Error('soldWarn')
-      s.orders.unshift({ id: ++s.counter, time: Date.now(), stage: 0, table, lines: cart(s) })
-      s.carts[table] = []
+      s.orders.unshift({ id: ++s.counter, time: Date.now(), stage: 0, table: seat, lines: cart(s, seat) })
+      s.carts[seat] = []
     })
-    go('orders')
+    if (origin !== navigation) return
+    go('orders', seat)
     toast(t('sent'))
   }
   if (a === 'void')
@@ -307,10 +331,15 @@ async function act(a, v) {
   if (a === 'cancel' || a === 'advance') {
     await commit((s) => {
       const o = s.orders.find((o) => o.id === id)
-      ensure(o && o.stage === (a === 'cancel' ? 0 : stage) && o.stage < 3)
+      ensure(
+        o &&
+          (a !== 'cancel' || o.table === seat) &&
+          o.stage === (a === 'cancel' ? 0 : stage) &&
+          o.stage < 3,
+      )
       o.stage = a === 'cancel' ? 5 : o.stage + 1
     })
-    close()
+    if (origin === navigation) close()
   }
   if (a === 'state') modal(t('state'), '<div id="supply">' + supply() + '</div>')
   if (a === 'stock')
@@ -324,17 +353,19 @@ async function act(a, v) {
     bill(paying)
   }
   if (a === 'confirm') {
-    const ref = uid()
+    const ref = uid(),
+      expected = paying
     await commit((s) => {
-      const list = active(s)
-      ensure(list.length && same(list, paying) && list.every((o) => o.stage === 3))
+      const list = active(s, seat)
+      ensure(list.length && same(list, expected) && list.every((o) => o.stage === 3))
       for (const o of list) {
         o.stage = 4
         o.bill = ref
       }
     })
+    if (origin !== navigation) return
     bill(
-      data.orders.filter((o) => o.bill === ref),
+      data.orders.filter((o) => o.bill === ref && o.table === seat),
       true,
     )
   }
@@ -359,7 +390,6 @@ async function act(a, v) {
       `<div class="printqr">${logo()}<h1>${tag(v)}</h1>${qr(v)}<p>${t('scan')}</p><a href="${urlFor(v)}">${urlFor(v)}</a>${local()}${btn('print', i('printer') + t('print'), 'primary block')}</div>`,
     )
   if (a === 'print') window.print()
-  if (a === 'retry') location.reload()
 }
 document.addEventListener('click', async (e) => {
   if (e.target.closest('.skip')) {
@@ -369,7 +399,8 @@ document.addEventListener('click', async (e) => {
   }
   const b = e.target.closest('[data-act]')
   if (!b || locked) return
-  locked = true
+  const step = b.closest('.stepper')
+  if (!step) locked = true
   try {
     const [a, v = ''] = b.dataset.act.split(':')
     await act(a, v)
@@ -378,7 +409,7 @@ document.addEventListener('click', async (e) => {
     if (dialog.open && $('.err', dialog)) $('.err', dialog).textContent = msg
     else toast(msg)
   } finally {
-    locked = false
+    if (!step) locked = false
   }
 })
 function failed() {

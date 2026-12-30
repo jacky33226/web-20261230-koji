@@ -34,3 +34,6 @@ node tests/flow.cjs https://jacky33226.github.io/web-20261230-koji/
 [流程測試](tests/flow.cjs) 使用新的 Chrome 環境，檢查繁中、英文、日文，320、390、768、1024、1440 像素版面，抽測 axe、重整與跨分頁。尚未驗證 Safari、實體觸控設備和螢幕閱讀器。圖示來自 [Lucide 0.468.0](assets/LUCIDE-LICENSE.txt)。 另以 jsQR 解碼 12 張桌碼，測試同桌加點、廚房接單與取消衝突、結帳期間加單、售完、付款及收據。尚未實測印出的桌卡或手機掃碼。
 
 [餐點圖及生成說明](image-prompts.md) · [QR Code Generator 1.4.4](assets/QRCODE-LICENSE.txt)
+## 12 月 30 日複驗
+
+在寫入排隊時返回其他桌，購物車、送單及付款仍以按下按鈕當下的桌號為準，不會把使用者拉回舊頁面。測試另涵蓋搜尋返回、手機與桌機重複鍵盤加減、上下限、三語供應管理按鈕名稱，以及儲存初始化失敗的手動重試。
