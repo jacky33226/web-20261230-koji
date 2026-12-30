@@ -1,0 +1,65 @@
+export const dishes = [
+  [
+    1,
+    320,
+    '炙燒牛小排丼|Chargrilled beef bowl|炭火牛カルビ丼',
+    '牛小排・蛋黃・青蔥|Short rib, egg yolk, scallions|牛カルビ・卵黄・ねぎ',
+  ],
+  [
+    1,
+    290,
+    '鮭魚親子丼|Salmon & roe bowl|サーモン親子丼',
+    '生鮭魚・鮭魚卵・山葵|Salmon, roe, wasabi|サーモン・いくら・わさび',
+  ],
+  [
+    1,
+    220,
+    '厚切豬排丼|Pork katsudon|厚切りカツ丼',
+    '里肌豬排・滑蛋・洋蔥|Pork loin, egg, onion|ロースかつ・卵・玉ねぎ',
+  ],
+  [
+    1,
+    260,
+    '海老天丼|Prawn tempura bowl|海老天丼',
+    '炸蝦・季節野菜・天丼醬|Prawn, vegetables, tare|海老・旬野菜・たれ',
+  ],
+  [
+    2,
+    240,
+    '豚骨叉燒拉麵|Tonkotsu ramen|豚骨チャーシュー麺',
+    '豚骨湯・叉燒・溏心蛋|Pork broth, chashu, egg|豚骨・焼豚・味玉',
+  ],
+  [
+    2,
+    180,
+    '山葵蕎麥冷麵|Chilled soba|ざるそば',
+    '蕎麥麵・海苔・山葵|Soba, nori, wasabi|そば・海苔・わさび',
+  ],
+  [
+    3,
+    130,
+    '日式唐揚雞|Chicken karaage|鶏の唐揚げ',
+    '雞腿肉・檸檬・美乃滋|Chicken thigh, lemon, mayo|もも肉・レモン・マヨ',
+  ],
+  [
+    3,
+    100,
+    '手作煎餃|Pan-fried gyoza|手作り焼き餃子',
+    '豬肉・高麗菜・韭菜|Pork, cabbage, chives|豚肉・キャベツ・ニラ',
+  ],
+  [3, 70, '海鹽毛豆|Sea salt edamame|塩ゆで枝豆', '毛豆・海鹽|Edamame, sea salt|枝豆・海塩'],
+  [4, 110, '宇治抹茶拿鐵|Iced matcha latte|宇治抹茶ラテ', '抹茶・鮮乳|Matcha, fresh milk|抹茶・ミルク'],
+  [4, 90, '柚子氣泡飲|Yuzu soda|ゆずソーダ', '柚子・氣泡水|Yuzu, sparkling water|ゆず・炭酸水'],
+  [
+    5,
+    120,
+    '白玉抹茶冰淇淋|Matcha sundae|白玉抹茶アイス',
+    '抹茶・紅豆・白玉|Matcha, azuki, mochi|抹茶・小豆・白玉',
+  ],
+].map(([group, price, label, desc], id) => ({
+  group,
+  price,
+  label: label.split('|'),
+  desc: desc.split('|'),
+  id,
+}))
